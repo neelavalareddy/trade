@@ -1,0 +1,27 @@
+# Secret keys — never commit these
+.env
+
+# Bot logs
+*.log
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+
+# Virtual environments
+venv/
+.venv/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Claude internal
+.claude/
+
+# Images / misc
+*.png
+*.jpg
+*.jpeg
