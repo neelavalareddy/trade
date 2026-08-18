@@ -1,0 +1,564 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TRADE // DASHBOARD</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Syne+Mono&family=Syne:wght@400;700;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg:      #07080d;
+    --bg2:     #0d0f18;
+    --bg3:     #12151f;
+    --border:  #1e2235;
+    --amber:   #f5a623;
+    --amber2:  #ffcc70;
+    --green:   #00e87a;
+    --red:     #ff3d5a;
+    --muted:   #3a3f55;
+    --text:    #c8cde0;
+    --bright:  #eef0f8;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Syne Mono', monospace;
+    font-size: 13px;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Scanline overlay */
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(0,0,0,0.08) 2px,
+      rgba(0,0,0,0.08) 4px
+    );
+    pointer-events: none;
+    z-index: 999;
+  }
+
+  /* Noise texture */
+  body::after {
+    content: '';
+    position: fixed; inset: 0;
+    opacity: 0.025;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)'/%3E%3C/svg%3E");
+    pointer-events: none;
+    z-index: 998;
+  }
+
+  /* ── Header ── */
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 18px 28px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg2);
+    position: sticky; top: 0; z-index: 10;
+  }
+
+  .logo {
+    font-family: 'Syne', sans-serif;
+    font-weight: 800;
+    font-size: 18px;
+    letter-spacing: 0.15em;
+    color: var(--amber);
+    text-transform: uppercase;
+  }
+  .logo span { color: var(--muted); }
+
+  .header-right {
+    display: flex;
+    align-items: center;
+    gap: 24px;
+  }
+
+  .market-badge {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .market-badge .dot {
+    width: 7px; height: 7px;
+    border-radius: 50%;
+    background: var(--muted);
+    transition: background 0.3s;
+  }
+  .market-badge.open .dot  { background: var(--green); box-shadow: 0 0 6px var(--green); animation: pulse 2s infinite; }
+  .market-badge.open       { color: var(--green); }
+  .market-badge.closed .dot{ background: var(--red); }
+  .market-badge.closed     { color: var(--red); }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50%       { opacity: 0.4; }
+  }
+
+  #last-updated {
+    font-size: 11px;
+    color: var(--muted);
+    letter-spacing: 0.05em;
+  }
+
+  /* ── Layout ── */
+  .grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    grid-template-rows: auto auto 1fr;
+    gap: 1px;
+    background: var(--border);
+    min-height: calc(100vh - 57px);
+  }
+
+  .cell {
+    background: var(--bg);
+    padding: 22px 24px;
+  }
+
+  .cell-label {
+    font-size: 10px;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 8px;
+  }
+
+  /* ── Stat cells (top row) ── */
+  .stat-value {
+    font-family: 'Syne', sans-serif;
+    font-weight: 800;
+    font-size: 32px;
+    color: var(--bright);
+    letter-spacing: -0.01em;
+    line-height: 1;
+  }
+  .stat-sub {
+    margin-top: 5px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .pos { color: var(--green); }
+  .neg { color: var(--red); }
+
+  /* Day P&L bar */
+  .pl-bar-wrap {
+    margin-top: 10px;
+    height: 3px;
+    background: var(--border);
+    border-radius: 2px;
+    overflow: hidden;
+  }
+  .pl-bar {
+    height: 100%;
+    border-radius: 2px;
+    transition: width 0.6s ease;
+  }
+  .pl-bar.pos { background: var(--green); }
+  .pl-bar.neg { background: var(--red); }
+
+  /* ── Positions table ── */
+  .positions-cell {
+    grid-column: 1 / 3;
+    padding: 0;
+  }
+
+  .table-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 24px 12px;
+    border-bottom: 1px solid var(--border);
+  }
+  .table-title {
+    font-family: 'Syne', sans-serif;
+    font-weight: 700;
+    font-size: 13px;
+    color: var(--bright);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+  .pos-count {
+    font-size: 11px;
+    color: var(--amber);
+    background: rgba(245,166,35,0.1);
+    border: 1px solid rgba(245,166,35,0.2);
+    padding: 2px 8px;
+    border-radius: 2px;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  thead th {
+    padding: 10px 24px;
+    font-size: 10px;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--muted);
+    text-align: right;
+    border-bottom: 1px solid var(--border);
+    font-weight: 400;
+  }
+  thead th:first-child { text-align: left; }
+
+  tbody tr {
+    border-bottom: 1px solid var(--border);
+    transition: background 0.15s;
+  }
+  tbody tr:hover { background: var(--bg2); }
+  tbody tr:last-child { border-bottom: none; }
+
+  tbody td {
+    padding: 13px 24px;
+    text-align: right;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+  }
+  tbody td:first-child {
+    text-align: left;
+    font-family: 'Syne', sans-serif;
+    font-weight: 700;
+    font-size: 14px;
+    color: var(--bright);
+  }
+
+  .pnl-cell { font-weight: bold; }
+
+  .pnl-pill {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 2px;
+    font-size: 11px;
+    font-weight: bold;
+  }
+  .pnl-pill.pos { background: rgba(0,232,122,0.12); color: var(--green); }
+  .pnl-pill.neg { background: rgba(255,61,90,0.12);  color: var(--red);   }
+
+  .no-positions {
+    padding: 40px 24px;
+    color: var(--muted);
+    text-align: center;
+    letter-spacing: 0.1em;
+    font-size: 12px;
+  }
+
+  /* ── Log cell ── */
+  .log-cell {
+    grid-column: 3 / 4;
+    grid-row: 2 / 4;
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+    max-height: calc(100vh - 57px);
+  }
+
+  .log-header {
+    padding: 16px 20px 12px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-shrink: 0;
+  }
+
+  .log-feed {
+    flex: 1;
+    overflow-y: auto;
+    padding: 12px 0;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+  }
+  .log-feed::-webkit-scrollbar { width: 4px; }
+  .log-feed::-webkit-scrollbar-track { background: transparent; }
+  .log-feed::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  .log-line {
+    padding: 3px 20px;
+    font-size: 11px;
+    line-height: 1.6;
+    color: var(--muted);
+    white-space: pre-wrap;
+    word-break: break-all;
+    border-left: 2px solid transparent;
+    transition: border-color 0.2s;
+  }
+  .log-line:hover { border-left-color: var(--border); color: var(--text); }
+  .log-line.info  { }
+  .log-line.warn  { color: var(--amber); }
+  .log-line.error { color: var(--red); }
+  .log-line.buy   { color: var(--green); border-left-color: rgba(0,232,122,0.3); }
+  .log-line.sell  { color: var(--red);   border-left-color: rgba(255,61,90,0.3); }
+  .log-line.rebal { color: var(--amber2); }
+  .log-line.new   { animation: flashin 1s ease forwards; }
+
+  @keyframes flashin {
+    from { background: rgba(245,166,35,0.08); }
+    to   { background: transparent; }
+  }
+
+  /* ── Bottom stats row ── */
+  .bottom-cell {
+    grid-column: 1 / 3;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 1px;
+    background: var(--border);
+    padding: 0;
+  }
+  .mini-stat {
+    background: var(--bg);
+    padding: 18px 20px;
+  }
+  .mini-stat .cell-label { margin-bottom: 4px; }
+  .mini-val {
+    font-family: 'Syne', sans-serif;
+    font-weight: 700;
+    font-size: 18px;
+    color: var(--bright);
+    letter-spacing: -0.01em;
+  }
+
+  /* ── Refresh spinner ── */
+  .spinner {
+    width: 10px; height: 10px;
+    border: 1.5px solid var(--border);
+    border-top-color: var(--amber);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+    display: none;
+  }
+  .spinner.active { display: block; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ── Fade in on load ── */
+  .cell, .log-cell {
+    animation: fadein 0.4s ease both;
+  }
+  @keyframes fadein {
+    from { opacity: 0; transform: translateY(6px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+  .cell:nth-child(1) { animation-delay: 0.05s; }
+  .cell:nth-child(2) { animation-delay: 0.10s; }
+  .cell:nth-child(3) { animation-delay: 0.15s; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">TRADE <span>//</span> DASHBOARD</div>
+  <div class="header-right">
+    <div class="market-badge" id="market-badge">
+      <div class="dot"></div>
+      <span id="market-status">LOADING</span>
+    </div>
+    <div class="spinner" id="spinner"></div>
+    <div id="last-updated">--:--:--</div>
+  </div>
+</header>
+
+<div class="grid">
+
+  <!-- Equity -->
+  <div class="cell" style="animation-delay:0.05s">
+    <div class="cell-label">Portfolio Value</div>
+    <div class="stat-value" id="equity">—</div>
+    <div class="stat-sub" id="equity-sub">Paper Account</div>
+  </div>
+
+  <!-- Day P&L -->
+  <div class="cell" style="animation-delay:0.10s">
+    <div class="cell-label">Day P&L</div>
+    <div class="stat-value" id="day-pl">—</div>
+    <div class="pl-bar-wrap"><div class="pl-bar" id="pl-bar" style="width:0%"></div></div>
+    <div class="stat-sub" id="day-pl-pct">0.00%</div>
+  </div>
+
+  <!-- Unrealized P&L -->
+  <div class="cell" style="animation-delay:0.15s">
+    <div class="cell-label">Open P&L</div>
+    <div class="stat-value" id="open-pl">—</div>
+    <div class="stat-sub" id="positions-count">0 positions</div>
+  </div>
+
+  <!-- Positions table -->
+  <div class="cell positions-cell" style="animation-delay:0.2s">
+    <div class="table-header">
+      <div class="table-title">Positions</div>
+      <div class="pos-count" id="pos-badge">0 open</div>
+    </div>
+    <div id="positions-wrap">
+      <div class="no-positions">No open positions</div>
+    </div>
+  </div>
+
+  <!-- Log -->
+  <div class="cell log-cell" style="animation-delay:0.25s; grid-row: 2 / 4;">
+    <div class="log-header">
+      <div class="table-title">Bot Log</div>
+      <div class="spinner" id="log-spinner"></div>
+    </div>
+    <div class="log-feed" id="log-feed">
+      <div class="log-line">Connecting...</div>
+    </div>
+  </div>
+
+  <!-- Bottom mini stats -->
+  <div class="cell bottom-cell" style="animation-delay:0.3s; padding:0; background:var(--border);">
+    <div class="mini-stat">
+      <div class="cell-label">Cash</div>
+      <div class="mini-val" id="cash">—</div>
+    </div>
+    <div class="mini-stat">
+      <div class="cell-label">Buying Power</div>
+      <div class="mini-val" id="buying-power">—</div>
+    </div>
+    <div class="mini-stat">
+      <div class="cell-label">Next Rebalance</div>
+      <div class="mini-val" id="next-rebal">Wed 11am</div>
+    </div>
+    <div class="mini-stat">
+      <div class="cell-label">Mode</div>
+      <div class="mini-val" style="color:var(--amber)">PAPER</div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+const fmt  = n => '$' + Math.abs(n).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2});
+const fmtK = n => {
+  if (Math.abs(n) >= 1000) return '$' + (n/1000).toFixed(1) + 'k';
+  return fmt(n);
+};
+const pct  = n => (n >= 0 ? '+' : '') + n.toFixed(2) + '%';
+
+let prevLogLines = [];
+
+async function fetchPortfolio() {
+  document.getElementById('spinner').classList.add('active');
+  try {
+    const r = await fetch('/api/portfolio');
+    const d = await r.json();
+    if (d.error) { console.error(d.error); return; }
+
+    // Market status
+    const badge = document.getElementById('market-badge');
+    badge.className = 'market-badge ' + (d.market_open ? 'open' : 'closed');
+    document.getElementById('market-status').textContent = d.market_open ? 'MARKET OPEN' : 'MARKET CLOSED';
+
+    // Equity
+    document.getElementById('equity').textContent = fmtK(d.equity);
+
+    // Day P&L
+    const dayEl  = document.getElementById('day-pl');
+    const dayPct = document.getElementById('day-pl-pct');
+    const bar    = document.getElementById('pl-bar');
+    dayEl.textContent = (d.day_pl >= 0 ? '+' : '') + fmt(d.day_pl);
+    dayEl.className   = 'stat-value ' + (d.day_pl >= 0 ? 'pos' : 'neg');
+    dayPct.textContent = pct(d.day_pl_pct);
+    const barPct = Math.min(Math.abs(d.day_pl_pct) * 5, 100);
+    bar.style.width = barPct + '%';
+    bar.className = 'pl-bar ' + (d.day_pl >= 0 ? 'pos' : 'neg');
+
+    // Open P&L
+    const openEl = document.getElementById('open-pl');
+    openEl.textContent = (d.total_pl >= 0 ? '+' : '') + fmt(d.total_pl);
+    openEl.className   = 'stat-value ' + (d.total_pl >= 0 ? 'pos' : 'neg');
+    document.getElementById('positions-count').textContent = d.positions.length + ' open position' + (d.positions.length !== 1 ? 's' : '');
+
+    // Mini stats
+    document.getElementById('cash').textContent         = fmtK(d.cash);
+    document.getElementById('buying-power').textContent = fmtK(d.buying_power);
+
+    // Position badge
+    document.getElementById('pos-badge').textContent = d.positions.length + ' open';
+
+    // Positions table
+    const wrap = document.getElementById('positions-wrap');
+    if (d.positions.length === 0) {
+      wrap.innerHTML = '<div class="no-positions">No open positions — next rebalance Wednesday 11am ET</div>';
+    } else {
+      let html = '<table><thead><tr>'
+        + '<th>Symbol</th><th>Qty</th><th>Entry</th><th>Price</th><th>Value</th><th>P&L</th><th>%</th>'
+        + '</tr></thead><tbody>';
+      for (const p of d.positions) {
+        const cls  = p.pl >= 0 ? 'pos' : 'neg';
+        const sign = p.pl >= 0 ? '+' : '';
+        html += `<tr>
+          <td>${p.symbol}</td>
+          <td>${p.qty}</td>
+          <td>$${p.entry.toFixed(2)}</td>
+          <td>$${p.current.toFixed(2)}</td>
+          <td>$${p.market_value.toLocaleString('en-US',{minimumFractionDigits:0,maximumFractionDigits:0})}</td>
+          <td class="pnl-cell ${cls}">${sign}$${Math.abs(p.pl).toFixed(2)}</td>
+          <td><span class="pnl-pill ${cls}">${pct(p.pl_pct)}</span></td>
+        </tr>`;
+      }
+      html += '</tbody></table>';
+      wrap.innerHTML = html;
+    }
+
+  } catch(e) { console.error('Portfolio fetch error:', e); }
+  finally {
+    document.getElementById('spinner').classList.remove('active');
+    document.getElementById('last-updated').textContent =
+      new Date().toLocaleTimeString('en-US', {hour12:false});
+  }
+}
+
+async function fetchLogs() {
+  try {
+    const r = await fetch('/api/logs');
+    const d = await r.json();
+    const feed = document.getElementById('log-feed');
+    const atBottom = feed.scrollHeight - feed.clientHeight <= feed.scrollTop + 40;
+
+    const newLines = d.lines;
+    const added = newLines.length > prevLogLines.length;
+    prevLogLines = newLines;
+
+    feed.innerHTML = newLines.map((line, i) => {
+      let cls = 'log-line info';
+      const l = line.toLowerCase();
+      if (l.includes('warning') || l.includes('warn'))         cls = 'log-line warn';
+      else if (l.includes('error') || l.includes('critical'))  cls = 'log-line error';
+      else if (l.includes('buy ') || l.includes('limit buy'))  cls = 'log-line buy';
+      else if (l.includes('sell ') || l.includes('limit sell'))cls = 'log-line sell';
+      else if (l.includes('rebalance'))                         cls = 'log-line rebal';
+      if (added && i === newLines.length - 1) cls += ' new';
+      return `<div class="${cls}">${escHtml(line)}</div>`;
+    }).join('');
+
+    if (atBottom || added) feed.scrollTop = feed.scrollHeight;
+  } catch(e) {}
+}
+
+function escHtml(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// Initial load + polling
+fetchPortfolio();
+fetchLogs();
+setInterval(fetchPortfolio, 30000);
+setInterval(fetchLogs, 10000);
+</script>
+</body>
+</html>

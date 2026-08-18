@@ -1,20 +1,27 @@
+import io
 import logging
 from datetime import datetime, timedelta
 
 import pandas as pd
 import pytz
+import requests
 
 from alpaca.data.historical import StockHistoricalDataClient
 from alpaca.data.requests import StockBarsRequest
 from alpaca.data.timeframe import TimeFrame
 import config
+import datacache
 
 log = logging.getLogger(__name__)
 ET = pytz.timezone("America/New_York")
 
+SP500_URL = "https://en.wikipedia.org/wiki/List_of_S%26P_500_companies"
+# Wikipedia returns 403 to pandas' default urllib User-Agent.
+WIKI_HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
+
 # Fallback list if Wikipedia fetch fails
 _FALLBACK = [
-    "AAPL","MSFT","NVDA","AMZN","META","GOOGL","GOOG","BRK-B","LLY","AVGO",
+    "AAPL","MSFT","NVDA","AMZN","META","GOOGL","GOOG","BRK.B","LLY","AVGO",
     "JPM","TSLA","UNH","V","XOM","MA","JNJ","PG","HD","COST","MRK","ABBV",
     "CVX","BAC","CRM","NFLX","AMD","KO","PEP","ORCL","TMO","ACN","MCD",
     "CSCO","ABT","GE","DHR","TXN","PM","CAT","NEE","WMT","INTU","IBM",
@@ -27,19 +34,26 @@ _FALLBACK = [
 
 
 def fetch_sp500_symbols() -> list[str]:
+    cached = datacache.get("sp500_symbols")
+    if cached:
+        return cached
+
     try:
-        table = pd.read_html(
-            "https://en.wikipedia.org/wiki/List_of_S%26P_500_companies", flavor="lxml"
-        )[0]
-        symbols = (
-            table["Symbol"]
-            .str.replace(".", "-", regex=False)
-            .tolist()
-        )
+        r = requests.get(SP500_URL, headers=WIKI_HEADERS, timeout=30)
+        r.raise_for_status()
+        table = pd.read_html(io.StringIO(r.text), flavor="lxml")[0]
+        # Wikipedia already uses Alpaca's dotted class-share convention
+        # ("BRK.B"). Rewriting the dot to a hyphen makes Alpaca reject the
+        # whole batch request with "invalid symbol", which aborts the
+        # rebalance; SEC lookups do that translation themselves.
+        symbols = table["Symbol"].astype(str).str.strip().tolist()
+        if len(symbols) < 400:
+            raise ValueError(f"only {len(symbols)} symbols parsed")
         log.info(f"Fetched {len(symbols)} S&P 500 symbols from Wikipedia")
+        datacache.put("sp500_symbols", symbols)
         return symbols
-    except Exception as e:
-        log.warning(f"Wikipedia fetch failed ({e}), using fallback list")
+    except (requests.RequestException, ValueError, KeyError, IndexError) as e:
+        log.warning(f"Wikipedia fetch failed ({e}), using fallback list of {len(_FALLBACK)}")
         return _FALLBACK
 
 
@@ -51,8 +65,9 @@ def build_universe(data_client: StockHistoricalDataClient) -> tuple[list[str], p
     """
     symbols = fetch_sp500_symbols()
 
-    end   = datetime.now(ET)
-    start = end - timedelta(days=config.MIN_HISTORY_DAYS + 40)
+    end   = datetime.now(ET) - timedelta(minutes=config.DATA_DELAY_MINUTES)
+    lookback = int((config.MIN_HISTORY_DAYS + 40) * config.CALENDAR_DAYS_PER_TRADING_DAY)
+    start = end - timedelta(days=lookback)
 
     log.info(f"Downloading daily bars for {len(symbols)} candidates...")
     try:
@@ -69,8 +84,6 @@ def build_universe(data_client: StockHistoricalDataClient) -> tuple[list[str], p
     if bars_df.empty:
         log.error("No bar data returned")
         return [], pd.DataFrame()
-
-    present = bars_df.index.get_level_values(0).unique()
 
     # Require full history
     counts = bars_df.groupby(level=0).size()

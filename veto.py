@@ -1,68 +1,43 @@
 import logging
-from datetime import datetime, date, timedelta
-
-import pytz
-import yfinance as yf
 
 import config
+import earnings
 
 log = logging.getLogger(__name__)
-ET = pytz.timezone("America/New_York")
 
 
-def _earnings_within_window(symbol: str) -> tuple[bool, str]:
+def _lookup(calendar: dict[str, int], symbol: str) -> int | None:
     """
-    Returns (should_veto, reason_string).
-    Vetoes if a known earnings date falls within EARNINGS_BUFFER_DAYS.
+    Match a candidate against the calendar. Vendors disagree on how to write
+    class shares (BRK.B / BRK-B / BRK/B), and missing a match here would
+    silently skip the veto for that name.
     """
-    try:
-        ticker = yf.Ticker(symbol)
-        cal = ticker.calendar
-
-        # yfinance returns a dict or DataFrame depending on version
-        if cal is None:
-            return False, ""
-
-        if isinstance(cal, dict):
-            dates = cal.get("Earnings Date", [])
-        elif hasattr(cal, "T"):
-            row = cal.T
-            dates = row.get("Earnings Date", pd.Series()).tolist() if hasattr(row, "get") else []
-        else:
-            dates = []
-
-        today = datetime.now(ET).date()
-
-        for d in (dates if isinstance(dates, list) else [dates]):
-            try:
-                ed = d.date() if hasattr(d, "date") else date.fromisoformat(str(d)[:10])
-                days_away = (ed - today).days
-                if 0 <= days_away <= config.EARNINGS_BUFFER_DAYS:
-                    return True, f"earnings in {days_away}d ({ed})"
-            except Exception:
-                continue
-
-    except Exception as e:
-        log.debug(f"Calendar check failed for {symbol}: {e}")
-
-    return False, ""
+    base = symbol.upper()
+    for variant in (base, base.replace(".", "-"), base.replace(".", "/")):
+        if variant in calendar:
+            return calendar[variant]
+    return None
 
 
 def run_veto(candidates: list[str]) -> tuple[list[str], list[str]]:
     """
     Apply veto rules to the ranked candidate list.
-    Returns (clean_list, vetoed_list).
+    Returns (clean_list, vetoed_list), clean_list preserving rank order.
 
     Rules (spec Section 5):
       - Veto: earnings within EARNINGS_BUFFER_DAYS
       - (LLM/news red-flag check placeholder — extend here)
     """
-    clean, vetoed = [], []
+    if not candidates:
+        return [], []
 
+    calendar = earnings.upcoming_earnings(config.EARNINGS_BUFFER_DAYS)
+
+    clean, vetoed = [], []
     for sym in candidates:
-        veto, reason = _earnings_within_window(sym)
-        if veto:
-            log.info(f"  VETO {sym}: {reason}")
+        days_away = _lookup(calendar, sym)
+        if days_away is not None:
+            log.info(f"  VETO {sym}: earnings in {days_away}d")
             vetoed.append(sym)
         else:
             clean.append(sym)

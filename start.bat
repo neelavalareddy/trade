@@ -7,8 +7,7 @@ echo   Close this window to stop the bot
 echo ============================================
 echo.
 
-cd /d C:\Users\Neel\Desktop\trade
-set PATH=%PATH%;C:\Users\Neel\AppData\Local\Programs\Python\Python312
+cd /d "%~dp0"
 
 :loop
 python bot.py

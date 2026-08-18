@@ -1,5 +1,5 @@
 @echo off
-cd /d C:\Users\Neel\Desktop\trade
+cd /d "%~dp0"
 :loop
 python bot.py
 echo Bot crashed or stopped. Restarting in 10 seconds...

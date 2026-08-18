@@ -4,6 +4,10 @@
 # Bot logs
 *.log
 
+# Persisted risk state + HTTP response cache
+state.json
+.cache/
+
 # Python cache
 __pycache__/
 *.pyc

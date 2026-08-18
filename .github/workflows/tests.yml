@@ -1,0 +1,37 @@
+name: tests
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+
+      - name: Run tests
+        # The suite stubs every HTTP call, so CI needs no Alpaca credentials.
+        run: python -m pytest tests -q
+
+      - name: Check modules import cleanly
+        run: python -c "import bot, dashboard, factors, fundamentals, earnings, universe, veto, state, datacache"
+        env:
+          ALPACA_API_KEY: ci-placeholder
+          ALPACA_SECRET_KEY: ci-placeholder

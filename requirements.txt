@@ -1,7 +1,8 @@
-alpaca-py
-python-dotenv
-pandas
-numpy
-pytz
-yfinance
-lxml
+alpaca-py>=0.42
+python-dotenv>=1.0
+pandas>=2.2
+numpy>=1.26
+pytz>=2024.1
+requests>=2.31
+lxml>=5.0
+flask>=3.0

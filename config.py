@@ -4,7 +4,15 @@ MODE = os.getenv("BOT_MODE", "PAPER")  # PAPER | LIVE
 
 # --- Universe ---
 SP500_LIQUIDITY_DROP = 0.20    # drop bottom 20% by avg dollar volume
-MIN_HISTORY_DAYS     = 252
+MIN_HISTORY_DAYS     = 252     # trading days
+
+# Trading days per calendar day, used to size the bar request window. Asking
+# for MIN_HISTORY_DAYS calendar days returns only ~70% as many bars, which is
+# short of the momentum lookback and empties the universe.
+CALENDAR_DAYS_PER_TRADING_DAY = 1.5
+
+# The free Alpaca data plan rejects SIP queries inside the last 15 minutes.
+DATA_DELAY_MINUTES = 20
 
 # --- Factor weights ---
 WEIGHTS = {
@@ -23,6 +31,10 @@ TARGET_MAX     = 15
 # --- Position sizing ---
 TARGET_PORTFOLIO_VOL = 0.12   # 12% annualized
 MAX_POSITION_PCT     = 0.10   # hard cap: 10% per name (within 8-12% range)
+
+# Positions drift above their target weight as prices move; the invariant check
+# only fires once a name exceeds the target by this multiple.
+POSITION_CAP_TOLERANCE = 1.3
 
 # --- Risk ---
 DRAWDOWN_HALT    = 0.20   # liquidate + halt at -20% from peak
