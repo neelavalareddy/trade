@@ -13,6 +13,13 @@ class FakePosition(SimpleNamespace):
     """Duck-types the fields of alpaca.trading.models.Position that the bot reads."""
 
 
+def make_order(symbol, side="BUY", qty=10, limit_price=100.0):
+    return SimpleNamespace(
+        id="resting-order", symbol=symbol, side=f"OrderSide.{side}",
+        qty=str(qty), limit_price=str(limit_price),
+    )
+
+
 def make_position(symbol, qty=10, entry=100.0, price=110.0):
     return FakePosition(
         symbol=symbol,
@@ -30,9 +37,17 @@ class FakeTradingClient:
     def __init__(self, equity=100_000.0, positions=None):
         self._equity = equity
         self._positions = positions or []
+        self._open_orders = []
+        self._market_open = True
         self.orders = []
         self.cancelled = 0
         self.liquidated = 0
+
+    def get_orders(self, filter=None):
+        return list(self._open_orders)
+
+    def get_clock(self):
+        return SimpleNamespace(is_open=self._market_open)
 
     def get_account(self):
         return SimpleNamespace(

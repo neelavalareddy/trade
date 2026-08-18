@@ -47,7 +47,9 @@ minutes while the market is open; outside hours the bot sleeps until the bell.
 
 | Data | Source | Notes |
 |------|--------|-------|
-| Prices, account, orders | Alpaca | paper endpoint |
+| Daily bars | Alpaca SIP | delayed 20 min on the free plan |
+| Execution prices | Alpaca IEX | live; used for limit prices |
+| Account, orders | Alpaca | paper endpoint |
 | Constituents | Wikipedia | needs a browser User-Agent; falls back to a static list |
 | Fundamentals | SEC EDGAR XBRL `frames` | one request per concept for *all* filers |
 | Earnings dates | Nasdaq calendar API | one request per date, not per symbol |
@@ -101,6 +103,11 @@ python bot.py --rebalance-now
 python bot.py --monitor-once
 ```
 
+`--rebalance-now` refuses to submit live orders while the market is closed:
+limit prices come from the last print, so orders sent after hours are priced
+off a stale close and queue into the next open, where a gap can fill them well
+away from the intended level. Add `--force` if you genuinely want that.
+
 On Windows, `start.bat` runs the loop and restarts it if it exits.
 
 ## Dashboard
@@ -119,10 +126,11 @@ Alpaca credentials.
 python -m pytest
 ```
 
-78 tests covering factor math, weight renormalization under partial coverage,
+98 tests covering factor math, weight renormalization under partial coverage,
 position sizing and caps, the drawdown state machine, the rebalance order path,
-and the SEC/Nasdaq/Wikipedia parsers. Every HTTP call is stubbed, so the suite
-runs offline and needs no credentials. CI runs it on Python 3.11 and 3.12.
+live-vs-delayed order pricing, the closed-market guard, and the
+SEC/Nasdaq/Wikipedia parsers. Every HTTP call is stubbed, so the suite runs
+offline and needs no credentials. CI runs it on Python 3.11 and 3.12.
 
 ## Layout
 
@@ -130,6 +138,7 @@ runs offline and needs no credentials. CI runs it on Python 3.11 and 3.12.
 bot.py           scheduling, orders, risk checks, CLI
 config.py        all tunable parameters
 universe.py      S&P 500 constituents + liquidity screen
+prices.py        live IEX prints for limit pricing
 factors.py       factor computation and cross-sectional ranking
 fundamentals.py  SEC EDGAR XBRL client
 earnings.py      Nasdaq earnings calendar client
@@ -143,5 +152,17 @@ dashboard.py     Flask monitoring UI
 
 This is a personal project for paper trading, not investment advice. The factor
 definitions are standard but the parameters are not fit to anything — there is
-no backtest in this repo. Limit orders are placed 5 bps through the last trade
-and are good-for-day; unfilled orders are cancelled at the next rebalance.
+no backtest in this repo.
+
+Limit orders are placed 5 bps through the last trade and are good-for-day.
+Orders that do not fill are reported by the monitor pass, expire at the close,
+and are cancelled at the next rebalance — the bot does not chase or reprice
+them, so a missed fill means no position in that name until the following
+Wednesday.
+
+The bot trades whole shares only. A name whose target weight is worth less than
+one share is logged and skipped rather than rounded up past its weight; with a
+$100k book this affects names above roughly $1,500 that also carry high
+volatility. Alpaca supports fractional shares, but its documentation
+contradicts itself on whether fractional *limit* orders are accepted, so the
+whole-share path is what ships.

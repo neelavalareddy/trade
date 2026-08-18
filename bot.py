@@ -24,12 +24,13 @@ import pytz
 from dotenv import load_dotenv
 
 from alpaca.trading.client import TradingClient
-from alpaca.trading.requests import LimitOrderRequest
-from alpaca.trading.enums import OrderSide, TimeInForce
+from alpaca.trading.requests import LimitOrderRequest, GetOrdersRequest
+from alpaca.trading.enums import OrderSide, TimeInForce, QueryOrderStatus
 from alpaca.data.historical import StockHistoricalDataClient
 
 import config
 import datacache
+import prices
 import state as state_store
 from universe import build_universe
 from factors import compute_factors, rank_factors
@@ -120,6 +121,16 @@ def get_equity() -> float:
 
 def get_positions() -> dict:
     return {p.symbol: p for p in trading.get_all_positions()}
+
+def get_open_orders() -> list:
+    try:
+        return list(trading.get_orders(
+            filter=GetOrdersRequest(status=QueryOrderStatus.OPEN)
+        ))
+    except Exception as e:
+        log.error(f"  Could not read open orders: {e}")
+        return []
+
 
 def market_is_open() -> bool:
     try:
@@ -283,6 +294,15 @@ def monitor():
     else:
         log.info(f"  Portfolio ${equity:,.0f} | No open positions")
 
+    # DAY limit orders expire unfilled at the close and are not retried until
+    # the next rebalance, so an order resting all session is worth seeing.
+    resting = get_open_orders()
+    if resting:
+        log.info(f"  {len(resting)} unfilled order(s) resting:")
+        for o in resting:
+            log.info(f"    {str(o.side).split('.')[-1]:<4} {o.qty:>6} {o.symbol:<6} "
+                     f"limit ${float(o.limit_price):.2f}")
+
     save_state()
 
 
@@ -361,6 +381,9 @@ def rebalance():
         if s not in exiting
     }
 
+    # Price orders off the live IEX print, not the delayed daily bar.
+    live = prices.latest_prices(data, final_set)
+
     # Place orders
     for sym in final_set:
         tw   = target_w.get(sym, 0.0)
@@ -368,7 +391,9 @@ def rebalance():
         diff = tw - cw
         if abs(diff) < config.MIN_TRADE_PCT:
             continue
-        price = ranked.loc[sym, "last_price"] if sym in ranked.index else None
+        price = live.get(sym)
+        if not price:
+            price = ranked.loc[sym, "last_price"] if sym in ranked.index else None
         if not price or np.isnan(price):
             continue
         qty = int((abs(diff) * equity) / price)
@@ -464,6 +489,8 @@ def main(argv: list[str] | None = None) -> int:
                    help="force one rebalance immediately, then exit")
     p.add_argument("--monitor-once", action="store_true",
                    help="run one monitor pass, then exit")
+    p.add_argument("--force", action="store_true",
+                   help="allow --rebalance-now while the market is closed")
     args = p.parse_args(argv)
 
     DRY_RUN = args.dry_run
@@ -472,6 +499,17 @@ def main(argv: list[str] | None = None) -> int:
     datacache.purge_stale()
 
     if args.rebalance_now:
+        # Limit prices come from the last print. Submitting live orders while
+        # the market is closed prices them off a stale close and queues them
+        # into the next open, where an overnight gap can fill them well away
+        # from the intended level.
+        if not DRY_RUN and not args.force and not market_is_open():
+            log.critical(
+                "Market is closed — refusing to submit live orders priced off a "
+                "stale close. Re-run during market hours, add --dry-run to see "
+                "the intended orders, or --force to override."
+            )
+            return 1
         rebalance()
         last_rebalance = datetime.now(ET).date()
         save_state()
